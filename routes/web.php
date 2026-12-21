@@ -112,6 +112,14 @@ Route::middleware('auth')->group(function() {
     Route::post('/utility/trash/{module}/{id}/restore', [App\Http\Controllers\TrashController::class, 'restore'])->name('trash.restore');
     Route::delete('/utility/trash/{module}/{id}', [App\Http\Controllers\TrashController::class, 'forceDelete'])->name('trash.force-delete');
 
+    // Backup Database (URI /backup, bukan /utility/* agar tidak ikut menyalakan menu "Data Terhapus")
+    Route::get('/backup', [App\Http\Controllers\BackupController::class, 'index'])->name('backup.index');
+    Route::post('/backup', [App\Http\Controllers\BackupController::class, 'store'])->name('backup.store');
+    Route::get('/backup/{file}/unduh', [App\Http\Controllers\BackupController::class, 'download'])
+        ->name('backup.download')->where('file', '[A-Za-z0-9._-]+');
+    Route::delete('/backup/{file}', [App\Http\Controllers\BackupController::class, 'destroy'])
+        ->name('backup.destroy')->where('file', '[A-Za-z0-9._-]+');
+
     Route::as('collection.')->prefix('kolektor')->group(function() {
         Route::resource('/nasabah-bermasalah', VisitController::class, ['names' => 'visit']);
         Route::resource('/penarikan-jaminan', ForeclosureController::class, ['names' => 'foreclosure']);

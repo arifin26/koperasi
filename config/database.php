@@ -19,6 +19,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Path Binary mysqldump
+    |--------------------------------------------------------------------------
+    |
+    | Dipakai fitur Backup Database. Di Linux/macOS biasanya sudah ada di PATH;
+    | di Windows set MYSQLDUMP_PATH di .env ke lokasi mysqldump.exe.
+    |
+    */
+
+    'mysqldump_path' => env('MYSQLDUMP_PATH', 'mysqldump'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Database Connections
     |--------------------------------------------------------------------------
     |

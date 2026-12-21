@@ -210,6 +210,17 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         </li>
                         @endif
 
+                        <!-- Backup -->
+                        @if(auth()->user()->role == 'manager')
+                        <li class="nav-header">BACKUP</li>
+                        <li class="nav-item">
+                            <a href="{{ route('backup.index') }}" class="nav-link {{ request()->is('backup*') ? 'active' : '' }}">
+                                <i class="nav-icon fas fa-database"></i>
+                                <p>Backup Database</p>
+                            </a>
+                        </li>
+                        @endif
+
                         <li class="nav-item {{ Route::is('collection.*') ? 'menu-open' : '' }}">
                             <a href="#" class="nav-link {{ Route::is('collection.*') ? 'active' : '' }}">
                                 <i class="nav-icon fas fa-book"></i>
