@@ -53,10 +53,12 @@
                 </div>
                 @endif
 
-                @if($deposit->status == 'active')
+                @if(in_array($deposit->status, ['active', 'matured'], true))
                 <div class="mt-3">
                     <a href="{{ route('fixed-deposit.extend.form', $deposit) }}" class="btn btn-info"><i class="fas fa-sync"></i> Perpanjang</a>
+                    @if(in_array($deposit->status, ['active', 'matured'], true))
                     <a href="{{ route('fixed-deposit.liquidate.form', $deposit) }}" class="btn btn-warning"><i class="fas fa-money-bill-wave"></i> Cairkan</a>
+                    @endif
                 </div>
                 @endif
             </div>

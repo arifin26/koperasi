@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class FixedDeposit extends Model
 {
@@ -82,20 +83,32 @@ class FixedDeposit extends Model
      */
     public static function generateNumber()
     {
-        $prefix = 'DEP-' . date('Ym') . '-';
-        $lastDeposit = self::withTrashed()
-            ->where('number', 'like', $prefix . '%')
-            ->orderBy('number', 'desc')
+        $period = date('Ym');
+        $prefix = 'DEP-' . $period . '-';
+
+        DB::table('fixed_deposit_number_sequences')->insertOrIgnore([
+            'period' => $period,
+            'last_sequence' => 0,
+        ]);
+        $sequence = DB::table('fixed_deposit_number_sequences')
+            ->where('period', $period)
+            ->lockForUpdate()
             ->first();
 
-        if ($lastDeposit) {
-            $lastSeq = (int) substr($lastDeposit->number, -5);
-            $newSeq = $lastSeq + 1;
-        } else {
-            $newSeq = 1;
+        $lastSequence = (int) $sequence->last_sequence;
+        if ($lastSequence === 0) {
+            $lastNumber = self::withTrashed()
+                ->where('number', 'like', $prefix . '%')
+                ->max('number');
+            $lastSequence = $lastNumber ? (int) substr($lastNumber, -5) : 0;
         }
 
-        return $prefix . str_pad($newSeq, 5, '0', STR_PAD_LEFT);
+        $nextSequence = $lastSequence + 1;
+        DB::table('fixed_deposit_number_sequences')
+            ->where('period', $period)
+            ->update(['last_sequence' => $nextSequence]);
+
+        return $prefix . str_pad($nextSequence, 5, '0', STR_PAD_LEFT);
     }
 
     /**

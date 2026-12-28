@@ -94,8 +94,10 @@ class FixedDepositController extends Controller
                                     <button type="submit" class="btn btn-danger btn-xs px-2 delete-data mr-1"> Hapus </button>
                                 </form> ';
                     }
-                    if ($row->status == 'active') {
+                    if (in_array($row->status, ['active', 'matured'], true)) {
                         $btn .= '<a href="'.route('fixed-deposit.extend.form', $row).'" class="btn btn-info btn-xs px-2 mr-1">Perpanjang</a> ';
+                    }
+                    if (in_array($row->status, ['active', 'matured'], true)) {
                         $btn .= '<a href="'.route('fixed-deposit.liquidate.form', $row).'" class="btn btn-warning btn-xs px-2">Cairkan</a>';
                     }
                     return $btn;
@@ -192,20 +194,34 @@ class FixedDepositController extends Controller
         $startDate = Carbon::parse($request->start_date);
         $maturityDate = $startDate->copy()->addMonths((int)$request->tenor_months);
 
-        $deposit = FixedDeposit::create([
-            'number' => FixedDeposit::generateNumber(),
-            'account_number' => $request->account_number,
-            'customer_id' => $request->customer_id,
-            'interest_rate_id' => $request->interest_rate_id,
-            'amount' => $request->amount,
-            'tenor_months' => $request->tenor_months,
-            'rate_percent' => $request->rate_percent,
-            'start_date' => $startDate,
-            'maturity_date' => $maturityDate,
-            'status' => 'active',
-            'notes' => $request->notes,
-            'created_by' => auth()->id(),
-        ]);
+        $deposit = DB::transaction(function () use ($request, $startDate, $maturityDate) {
+            Customer::whereKey($request->customer_id)->lockForUpdate()->firstOrFail();
+            if (FixedDeposit::where('customer_id', $request->customer_id)
+                ->where('account_number', $request->account_number)
+                ->whereNull('deleted_at')
+                ->exists()) {
+                return null;
+            }
+
+            return FixedDeposit::create([
+                'number' => FixedDeposit::generateNumber(),
+                'account_number' => $request->account_number,
+                'customer_id' => $request->customer_id,
+                'interest_rate_id' => $request->interest_rate_id,
+                'amount' => $request->amount,
+                'tenor_months' => $request->tenor_months,
+                'rate_percent' => $request->rate_percent,
+                'start_date' => $startDate,
+                'maturity_date' => $maturityDate,
+                'status' => 'active',
+                'notes' => $request->notes,
+                'created_by' => auth()->id(),
+            ]);
+        });
+
+        if (!$deposit) {
+            return back()->withErrors(['account_number' => 'Nomor rekening deposito sudah terdaftar'])->withInput();
+        }
 
         return redirect()->route('fixed-deposit.index')
             ->with('success', 'Deposito berhasil dibuka!')
@@ -248,13 +264,25 @@ class FixedDepositController extends Controller
         try {
             DB::beginTransaction();
 
-            $startDate = $request->start_date ? Carbon::parse($request->start_date) : $fixed_deposit->start_date;
+            Customer::whereKey($fixed_deposit->customer_id)->lockForUpdate()->firstOrFail();
+            $deposit = FixedDeposit::whereKey($fixed_deposit->id)->lockForUpdate()->firstOrFail();
+            if (FixedDeposit::where('customer_id', $deposit->customer_id)
+                ->where('account_number', $request->account_number)
+                ->where('status', '!=', 'extended')
+                ->where('id', '!=', $deposit->id)
+                ->whereNull('deleted_at')
+                ->exists()) {
+                DB::rollBack();
+                return back()->withErrors(['account_number' => 'Nomor rekening deposito sudah terdaftar'])->withInput();
+            }
+
+            $startDate = $request->start_date ? Carbon::parse($request->start_date) : $deposit->start_date;
             $tenorMonths = (int) $request->tenor_months;
             $maturityDate = $startDate->copy()->addMonths($tenorMonths);
 
-            $fixed_deposit->update([
+            $deposit->update([
                 'account_number' => $request->account_number,
-                'interest_rate_id' => $request->interest_rate_id ?? $fixed_deposit->interest_rate_id,
+                'interest_rate_id' => $request->interest_rate_id ?? $deposit->interest_rate_id,
                 'amount' => $request->amount,
                 'tenor_months' => $tenorMonths,
                 'rate_percent' => $request->rate_percent,
@@ -277,8 +305,8 @@ class FixedDepositController extends Controller
     // Perpanjangan
     public function extendForm(FixedDeposit $fixed_deposit)
     {
-        if ($fixed_deposit->status !== 'active') {
-            return back()->with('error', 'Hanya deposito aktif yang dapat diperpanjang.');
+        if (!in_array($fixed_deposit->status, ['active', 'matured'], true)) {
+            return back()->with('error', 'Hanya deposito aktif atau jatuh tempo yang dapat diperpanjang.');
         }
 
         $rates = \App\Models\InterestRate::where('type', 'deposito')
@@ -298,39 +326,58 @@ class FixedDepositController extends Controller
 
     public function extend(Request $request, FixedDeposit $fixed_deposit)
     {
-        $request->validate([
+        $hasActiveDepositRates = InterestRate::where('type', 'deposito')->where('is_active', 1)->exists();
+        $validated = $request->validate([
             'tenor_months' => 'required|integer|min:1|max:120',
-            'rate_percent' => 'required|numeric|between:0,100',
+            'interest_rate_id' => ($hasActiveDepositRates ? 'required' : 'nullable') . '|integer|exists:interest_rates,id',
+            'rate_percent' => ($hasActiveDepositRates ? 'nullable' : 'required') . '|numeric|between:0,100',
+        ], [
+            'interest_rate_id.required' => 'Pilih rate deposito yang aktif.',
         ]);
 
-        if ($fixed_deposit->status !== 'active') {
-            return back()->with('error', 'Hanya deposito aktif yang dapat diperpanjang.');
+        $interestRate = $request->filled('interest_rate_id')
+            ? InterestRate::where('type', 'deposito')->where('is_active', 1)->find($request->interest_rate_id)
+            : null;
+        if ($request->filled('interest_rate_id') && !$interestRate) {
+            return back()->withErrors(['interest_rate_id' => 'Rate deposito tidak aktif atau tidak ditemukan.'])->withInput();
         }
+        $ratePercent = $interestRate?->rate_percent ?? $validated['rate_percent'];
 
-        DB::transaction(function () use ($fixed_deposit, $request) {
-            // Mark old deposit as extended
-            $fixed_deposit->update([
+        $extended = DB::transaction(function () use ($fixed_deposit, $request, $interestRate, $ratePercent) {
+            Customer::whereKey($fixed_deposit->customer_id)->lockForUpdate()->firstOrFail();
+            $sourceDeposit = FixedDeposit::whereKey($fixed_deposit->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($sourceDeposit->status, ['active', 'matured'], true)) {
+                return false;
+            }
+
+            $sourceDeposit->update([
                 'status' => 'extended',
                 'updated_by' => auth()->id(),
             ]);
 
-            // Create new deposit
             $startDate = Carbon::today();
             FixedDeposit::create([
                 'number' => FixedDeposit::generateNumber(),
-                'account_number' => $fixed_deposit->account_number, // CRITICAL: Copy account_number from old deposit
-                'customer_id' => $fixed_deposit->customer_id,
-                'amount' => $fixed_deposit->amount,
+                'account_number' => $sourceDeposit->account_number,
+                'customer_id' => $sourceDeposit->customer_id,
+                'amount' => $sourceDeposit->amount,
                 'tenor_months' => $request->tenor_months,
-                'rate_percent' => $request->rate_percent,
+                'interest_rate_id' => $interestRate?->id,
+                'rate_percent' => $ratePercent,
                 'start_date' => $startDate,
                 'maturity_date' => $startDate->copy()->addMonths((int)$request->tenor_months),
                 'status' => 'active',
-                'extended_from_id' => $fixed_deposit->id,
-                'notes' => 'Perpanjangan dari ' . $fixed_deposit->print_number,
+                'extended_from_id' => $sourceDeposit->id,
+                'notes' => 'Perpanjangan dari ' . $sourceDeposit->print_number,
                 'created_by' => auth()->id(),
             ]);
+
+            return true;
         });
+
+        if (!$extended) {
+            return back()->with('error', 'Hanya deposito aktif atau jatuh tempo yang dapat diperpanjang.');
+        }
 
         return redirect()->route('fixed-deposit.index')->with('success', 'Deposito berhasil diperpanjang!');
     }
@@ -338,8 +385,8 @@ class FixedDepositController extends Controller
     // Pencairan
     public function liquidateForm(FixedDeposit $fixed_deposit)
     {
-        if ($fixed_deposit->status !== 'active') {
-            return back()->with('error', 'Hanya deposito aktif yang dapat dicairkan.');
+        if (!in_array($fixed_deposit->status, ['active', 'matured'], true)) {
+            return back()->with('error', 'Hanya deposito aktif atau jatuh tempo yang dapat dicairkan.');
         }
 
         $isEarly = Carbon::today()->lt($fixed_deposit->maturity_date);
@@ -357,39 +404,44 @@ class FixedDepositController extends Controller
 
     public function liquidate(Request $request, FixedDeposit $fixed_deposit)
     {
-        if ($fixed_deposit->status !== 'active') {
-            return back()->with('error', 'Hanya deposito aktif yang dapat dicairkan.');
-        }
-
-        $isEarly = Carbon::today()->lt($fixed_deposit->maturity_date);
-        $penalty = $isEarly ? (int) floor($fixed_deposit->amount * self::PENALTY_RATE) : 0;
-        $netAmount = $fixed_deposit->amount - $penalty;
-
         $txn = null;
-        DB::transaction(function () use ($fixed_deposit, $netAmount, $penalty, $isEarly, &$txn) {
-            // Mark deposit as liquidated
-            $fixed_deposit->update([
+        $liquidated = DB::transaction(function () use ($fixed_deposit, &$txn) {
+            Customer::whereKey($fixed_deposit->customer_id)->lockForUpdate()->firstOrFail();
+            $sourceDeposit = FixedDeposit::whereKey($fixed_deposit->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($sourceDeposit->status, ['active', 'matured'], true)) {
+                return false;
+            }
+
+            $isEarly = Carbon::today()->lt($sourceDeposit->maturity_date);
+            $penalty = $isEarly ? (int) floor($sourceDeposit->amount * self::PENALTY_RATE) : 0;
+            $netAmount = $sourceDeposit->amount - $penalty;
+            $sourceDeposit->update([
                 'status' => 'liquidated',
                 'liquidated_at' => now(),
-                'notes' => ($fixed_deposit->notes ? $fixed_deposit->notes . "\n" : '') .
+                'notes' => ($sourceDeposit->notes ? $sourceDeposit->notes . "\n" : '') .
                     ($isEarly ? "Pencairan dini. Penalti: Rp " . number_format($penalty) : "Pencairan jatuh tempo."),
                 'updated_by' => auth()->id(),
             ]);
 
-            // Transfer net amount to savings (simpanan)
             $txn = Deposit::create([
-                'customer_id' => $fixed_deposit->customer_id,
+                'customer_id' => $sourceDeposit->customer_id,
                 'type' => 'simpanan',
                 'amount' => $netAmount,
                 'previous_balance' => 0,
                 'current_balance' => 0,
-                'notes' => 'Pencairan Deposito ' . $fixed_deposit->print_number .
+                'notes' => 'Pencairan Deposito ' . $sourceDeposit->print_number .
                     ($isEarly ? ' (Penalti Rp ' . number_format($penalty) . ')' : ''),
                 'created_by' => auth()->id(),
             ]);
 
-            Deposit::recalculateBalance($fixed_deposit->customer_id);
+            Deposit::recalculateBalance($sourceDeposit->customer_id);
+
+            return true;
         });
+
+        if (!$liquidated) {
+            return back()->with('error', 'Hanya deposito aktif atau jatuh tempo yang dapat dicairkan.');
+        }
 
         $redirect = redirect()->route('fixed-deposit.index')
             ->with('success', 'Deposito berhasil dicairkan! Dana telah ditransfer ke Simpanan nasabah.');

@@ -71,6 +71,186 @@ class FixedDepositTest extends TestCase
         $response->assertSee(route('fixed-deposit.liquidate.form', $fixedDeposit));
     }
 
+    public function test_matured_fixed_deposit_can_be_extended()
+    {
+        $user = User::create([
+            'name' => 'Teller Test',
+            'username' => 'tellertest',
+            'password' => bcrypt('password'),
+            'role' => 'teller',
+            'phone' => '08123456789',
+        ]);
+        $customer = Customer::create([
+            'number' => 'NAS-002',
+            'name' => 'Nasabah Jatuh Tempo',
+            'nik' => '2234567890123456',
+            'address' => 'Jl. Test No. 2',
+            'status' => 'active',
+            'joined_at' => Carbon::now(),
+        ]);
+        $depositRate = \App\Models\InterestRate::create([
+            'name' => 'Rate Deposito Test',
+            'type' => 'deposito',
+            'rate_percent' => 7,
+            'effective_date' => Carbon::today()->toDateString(),
+            'is_active' => true,
+            'is_default' => false,
+        ]);
+        $fixedDeposit = FixedDeposit::create([
+            'number' => 'DEP-202609-002',
+            'account_number' => 'DEP-002',
+            'customer_id' => $customer->id,
+            'amount' => 10000000,
+            'tenor_months' => 6,
+            'rate_percent' => 6.0,
+            'start_date' => Carbon::today()->subMonths(6),
+            'maturity_date' => Carbon::yesterday(),
+            'status' => 'matured',
+            'created_by' => $user->id,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('fixed-deposit.show', $fixedDeposit))
+            ->assertSee(route('fixed-deposit.extend.form', $fixedDeposit));
+        $this->get(route('fixed-deposit.extend.form', $fixedDeposit))->assertOk();
+        $this->post(route('fixed-deposit.extend', $fixedDeposit), [
+            'tenor_months' => 12,
+            'rate_percent' => 99,
+        ])->assertSessionHasErrors('interest_rate_id');
+        $this->post(route('fixed-deposit.extend', $fixedDeposit), [
+            'tenor_months' => 12,
+            'interest_rate_id' => $depositRate->id,
+            'rate_percent' => 7,
+        ])->assertRedirect(route('fixed-deposit.index'));
+
+        $this->assertDatabaseHas('fixed_deposits', [
+            'id' => $fixedDeposit->id,
+            'status' => 'extended',
+        ]);
+        $this->assertDatabaseHas('fixed_deposits', [
+            'customer_id' => $customer->id,
+            'amount' => 10000000,
+            'tenor_months' => 12,
+            'interest_rate_id' => $depositRate->id,
+            'rate_percent' => 7,
+            'status' => 'active',
+            'extended_from_id' => $fixedDeposit->id,
+        ]);
+        $renewedDeposit = FixedDeposit::where('extended_from_id', $fixedDeposit->id)->firstOrFail();
+        $this->put(route('fixed-deposit.update', $renewedDeposit), [
+            'account_number' => 'DEP-002',
+            'amount' => 10000000,
+            'tenor_months' => 12,
+            'rate_percent' => 7,
+            'start_date' => Carbon::today()->toDateString(),
+            'notes' => 'Perpanjangan test',
+        ])->assertRedirect(route('fixed-deposit.index'));
+    }
+
+    public function test_matured_fixed_deposit_can_be_liquidated_without_penalty()
+    {
+        $user = User::create([
+            'name' => 'Teller Matured',
+            'username' => 'tellermatured',
+            'password' => bcrypt('password'),
+            'role' => 'teller',
+            'phone' => '08123456781',
+        ]);
+        $customer = Customer::create([
+            'number' => 'NAS-004',
+            'name' => 'Nasabah Cair Tempo',
+            'nik' => '4234567890123456',
+            'address' => 'Jl. Test No. 4',
+            'status' => 'active',
+            'joined_at' => Carbon::now(),
+        ]);
+        $fixedDeposit = FixedDeposit::create([
+            'number' => 'DEP-202609-004',
+            'account_number' => 'DEP-004',
+            'customer_id' => $customer->id,
+            'amount' => 10000000,
+            'tenor_months' => 6,
+            'rate_percent' => 6,
+            'start_date' => Carbon::today()->subMonths(6),
+            'maturity_date' => Carbon::yesterday(),
+            'status' => 'matured',
+            'created_by' => $user->id,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('fixed-deposit.liquidate.form', $fixedDeposit))
+            ->assertOk()
+            ->assertSee('Tidak ada penalti pencairan');
+        $this->post(route('fixed-deposit.liquidate', $fixedDeposit))
+            ->assertRedirect(route('fixed-deposit.index'));
+
+        $this->assertDatabaseHas('fixed_deposits', ['id' => $fixedDeposit->id, 'status' => 'liquidated']);
+        $this->assertDatabaseHas('deposits', [
+            'customer_id' => $customer->id,
+            'type' => 'simpanan',
+            'amount' => 10000000,
+        ]);
+    }
+
+    public function test_fixed_deposit_numbers_are_allocated_sequentially()
+    {
+        \Illuminate\Support\Facades\DB::transaction(function () {
+            $firstNumber = FixedDeposit::generateNumber();
+            $secondNumber = FixedDeposit::generateNumber();
+
+            $this->assertNotSame($firstNumber, $secondNumber);
+            $this->assertSame((int) substr($secondNumber, -5), (int) substr($firstNumber, -5) + 1);
+        });
+    }
+
+    public function test_trashed_deposit_cannot_be_restored_when_account_number_is_reused()
+    {
+        $user = User::create([
+            'name' => 'Manager Test',
+            'username' => 'managertest',
+            'password' => bcrypt('password'),
+            'role' => 'manager',
+            'phone' => '08123456780',
+        ]);
+        $customer = Customer::create([
+            'number' => 'NAS-RESTORE',
+            'name' => 'Nasabah Restore',
+            'nik' => '3234567890123456',
+            'address' => 'Jl. Test No. 3',
+            'status' => 'active',
+            'joined_at' => Carbon::now(),
+        ]);
+        $trashedDeposit = FixedDeposit::create([
+            'number' => 'DEP-202612-REST1',
+            'account_number' => 'DEP-RESTORE',
+            'customer_id' => $customer->id,
+            'amount' => 10000000,
+            'tenor_months' => 6,
+            'rate_percent' => 6,
+            'start_date' => Carbon::today()->subMonths(6),
+            'maturity_date' => Carbon::yesterday(),
+            'status' => 'matured',
+        ]);
+        $trashedDeposit->delete();
+        FixedDeposit::create([
+            'number' => 'DEP-202612-REST2',
+            'account_number' => 'DEP-RESTORE',
+            'customer_id' => $customer->id,
+            'amount' => 10000000,
+            'tenor_months' => 12,
+            'rate_percent' => 7,
+            'start_date' => Carbon::today(),
+            'maturity_date' => Carbon::today()->addMonths(12),
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('trash.restore', ['module' => 'fixed_deposits', 'id' => $trashedDeposit->id]))
+            ->assertSessionHas('error');
+
+        $this->assertSoftDeleted('fixed_deposits', ['id' => $trashedDeposit->id]);
+    }
+
     public function test_fixed_deposit_receipt_pdf_loads_successfully()
     {
         $user = User::create([

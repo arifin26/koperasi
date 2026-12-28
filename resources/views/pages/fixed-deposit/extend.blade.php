@@ -32,17 +32,19 @@
                     <div class="form-group">
                         <label>Rate Bunga Baru (% p.a.) <span class="text-danger">*</span></label>
                         @if($rates->isNotEmpty())
-                            <select name="rate_percent" id="rate_percent"
-                                class="form-control font-weight-bold @error('rate_percent') is-invalid @enderror"
+                            <select name="interest_rate_id" id="interest_rate_id"
+                                class="form-control font-weight-bold @error('interest_rate_id') is-invalid @enderror"
                                 required>
                                 @foreach($rates as $rate)
-                                <option value="{{ $rate->rate_percent }}"
-                                    {{ old('rate_percent', $activeRate?->rate_percent) == $rate->rate_percent ? 'selected' : '' }}>
+                                <option value="{{ $rate->id }}" data-rate="{{ $rate->rate_percent }}"
+                                    {{ old('interest_rate_id', $activeRate?->id) == $rate->id ? 'selected' : '' }}>
                                     {{ $rate->rate_percent }}% p.a.
                                     (Berlaku: {{ \Carbon\Carbon::parse($rate->effective_date)->format('d/m/Y') }})
                                 </option>
                                 @endforeach
                             </select>
+                            <input type="hidden" name="rate_percent" id="rate_percent" value="{{ old('rate_percent', $activeRate?->rate_percent) }}">
+                            @error('interest_rate_id')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                             <small class="form-text text-muted">
                                 <i class="fas fa-info-circle text-primary"></i>
                                 Rate dari Manajemen Bunga. Rate aktif otomatis dipilih.
@@ -77,3 +79,12 @@
 </div>
 @endsection
 
+@push('script')
+<script>
+$(function() {
+    $('#interest_rate_id').on('change', function() {
+        $('#rate_percent').val($(this).find(':selected').data('rate'));
+    }).trigger('change');
+});
+</script>
+@endpush

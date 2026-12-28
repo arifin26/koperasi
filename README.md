@@ -8,6 +8,8 @@
 
 Adalah sistem manajemen koperasi berbasis web yang dibangun dengan framework Laravel. Aplikasi ini dirancang untuk membantu pengelolaan operasional koperasi simpan pinjam secara digital, mencakup manajemen anggota, simpanan, pinjaman, dan pelacakan pembayaran.
 
+Deposito aktif maupun jatuh tempo dapat diperpanjang melalui tombol **Perpanjang** pada daftar atau detail deposito. Perpanjangan menutup deposito lama dan membuat deposito baru dengan nomor rekening yang sama.
+
 ## 🛢️ Skema Database
 
 File database bisa didownload di [sini](docs/swamitra.sql).

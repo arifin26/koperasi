@@ -10,9 +10,9 @@
                 <div class="info-box bg-primary">
                     <span class="info-box-icon"><i class="fas fa-file-invoice-dollar"></i></span>
                     <div class="info-box-content">
-                        <span class="info-box-text">Total Dana Deposito</span>
+                        <span class="info-box-text">Pokok Deposito Berjalan</span>
                         <span class="info-box-number">Rp {{ number_format($totalDeposito, 0, ',', '.') }}</span>
-                        <span class="progress-description">seluruh deposito</span>
+                        <span class="progress-description">aktif + jatuh tempo</span>
                     </div>
                 </div>
             </div>

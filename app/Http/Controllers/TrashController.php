@@ -7,6 +7,7 @@ use App\Models\Deposit;
 use App\Models\FixedDeposit;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 use Carbon\Carbon;
 
@@ -52,7 +53,24 @@ class TrashController extends Controller
                 Deposit::recalculateBalance($deposit->customer_id);
                 break;
             case 'fixed_deposits':
-                FixedDeposit::withTrashed()->findOrFail($id)->restore();
+                $deposit = FixedDeposit::withTrashed()->findOrFail($id);
+                $restored = DB::transaction(function () use ($deposit) {
+                    Customer::whereKey($deposit->customer_id)->lockForUpdate()->firstOrFail();
+                    $deposit = FixedDeposit::withTrashed()->whereKey($deposit->id)->lockForUpdate()->firstOrFail();
+                    if ($deposit->status !== 'extended' && $deposit->account_number && FixedDeposit::where('customer_id', $deposit->customer_id)
+                        ->where('account_number', $deposit->account_number)
+                        ->where('status', '!=', 'extended')
+                        ->whereNull('deleted_at')
+                        ->exists()) {
+                        return false;
+                    }
+
+                    $deposit->restore();
+                    return true;
+                });
+                if (!$restored) {
+                    return back()->with('error', 'Nomor rekening deposito sudah digunakan nasabah ini.');
+                }
                 break;
             case 'users':
                 User::withTrashed()->findOrFail($id)->restore();

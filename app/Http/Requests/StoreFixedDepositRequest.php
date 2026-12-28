@@ -31,7 +31,9 @@ class StoreFixedDepositRequest extends FormRequest
                 'required',
                 'string',
                 'max:50',
-                Rule::unique('fixed_deposits', 'account_number')->whereNull('deleted_at'),
+                Rule::unique('fixed_deposits', 'account_number')
+                    ->where('customer_id', $this->customer_id)
+                    ->whereNull('deleted_at'),
             ],
             'amount' => 'required|integer|min:1000000',
             'tenor_months' => 'required|integer|min:1|max:120',

@@ -26,13 +26,20 @@ class UpdateFixedDepositRequest extends FormRequest
     {
         $deposit = $this->route('fixed_deposit') ?? $this->route('deposito');
         $depositId = $deposit instanceof \App\Models\FixedDeposit ? $deposit->id : $deposit;
+        $customerId = $deposit instanceof \App\Models\FixedDeposit
+            ? $deposit->customer_id
+            : \App\Models\FixedDeposit::findOrFail($depositId)->customer_id;
 
         return [
             'account_number' => [
                 'required',
                 'string',
                 'max:50',
-                Rule::unique('fixed_deposits', 'account_number')->ignore($depositId)->whereNull('deleted_at'),
+                Rule::unique('fixed_deposits', 'account_number')
+                    ->where('customer_id', $customerId)
+                    ->whereNot('status', 'extended')
+                    ->ignore($depositId)
+                    ->whereNull('deleted_at'),
             ],
             'amount' => 'required|integer|min:1000000',
             'tenor_months' => 'required|integer|min:1|max:120',

@@ -460,7 +460,7 @@ class ReportController extends Controller
         }
 
         // Summary
-        $totalDeposito = FixedDeposit::sum('amount');
+        $totalDeposito = FixedDeposit::whereIn('status', ['active', 'matured'])->sum('amount');
         $totalAktif = FixedDeposit::where('status', 'active')->count();
         $totalJatuhTempo = FixedDeposit::where('status', 'matured')->count();
         $totalDicairkan = FixedDeposit::where('status', 'liquidated')->count();

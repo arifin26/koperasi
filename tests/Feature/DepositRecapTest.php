@@ -114,6 +114,44 @@ class DepositRecapTest extends TestCase
     }
 
     /** @test */
+    public function outstanding_deposit_total_counts_a_renewal_once()
+    {
+        $customer = Customer::create([
+            'number' => 'NAS-RECAP-RENEW',
+            'name' => 'Nasabah Perpanjangan',
+            'nik' => '5234567890123456',
+            'address' => 'Jl. Test No. 5',
+            'status' => 'active',
+            'joined_at' => Carbon::now(),
+        ]);
+        $oldDeposit = FixedDeposit::create([
+            'customer_id' => $customer->id,
+            'number' => 'DEP-OLD',
+            'amount' => 1000000,
+            'rate_percent' => 6,
+            'tenor_months' => 6,
+            'start_date' => '2024-01-01',
+            'maturity_date' => '2024-07-01',
+            'status' => 'extended',
+        ]);
+        FixedDeposit::create([
+            'customer_id' => $customer->id,
+            'number' => 'DEP-NEW',
+            'amount' => 1000000,
+            'rate_percent' => 7,
+            'tenor_months' => 12,
+            'start_date' => '2024-07-01',
+            'maturity_date' => '2025-07-01',
+            'status' => 'active',
+            'extended_from_id' => $oldDeposit->id,
+        ]);
+
+        $this->actingAs($this->user)
+            ->get(route('report.deposit-recap'))
+            ->assertViewHas('totalDeposito', 1000000);
+    }
+
+    /** @test */
     public function deposit_recap_respects_month_filter()
     {
         $customer = Customer::factory()->create(['status' => 'active']);
