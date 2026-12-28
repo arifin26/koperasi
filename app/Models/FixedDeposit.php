@@ -33,9 +33,11 @@ class FixedDeposit extends Model
         'updated_by',
         'validated_at',
         'validated_by',
+        'auto_renew',
     ];
 
     protected $casts = [
+        'auto_renew' => 'boolean',
         'start_date' => 'date',
         'maturity_date' => 'date',
         'liquidated_at' => 'datetime',
@@ -109,6 +111,33 @@ class FixedDeposit extends Model
             ->update(['last_sequence' => $nextSequence]);
 
         return $prefix . str_pad($nextSequence, 5, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Tandai deposito ini 'extended' dan buat deposito pengganti (pokok sama).
+     * Pemanggil wajib sudah di dalam transaksi dan mengunci baris ini.
+     * auto_renew diwariskan supaya rantai ARO berlanjut.
+     */
+    public function renew(int $tenorMonths, ?int $interestRateId, $ratePercent, Carbon $startDate, ?int $userId): self
+    {
+        $this->update(['status' => 'extended', 'updated_by' => $userId]);
+
+        return self::create([
+            'number' => self::generateNumber(),
+            'account_number' => $this->account_number,
+            'customer_id' => $this->customer_id,
+            'amount' => $this->amount,
+            'tenor_months' => $tenorMonths,
+            'interest_rate_id' => $interestRateId,
+            'rate_percent' => $ratePercent,
+            'start_date' => $startDate,
+            'maturity_date' => $startDate->copy()->addMonths($tenorMonths),
+            'status' => 'active',
+            'auto_renew' => $this->auto_renew,
+            'extended_from_id' => $this->id,
+            'notes' => 'Perpanjangan dari ' . $this->print_number,
+            'created_by' => $userId,
+        ]);
     }
 
     /**

@@ -12,7 +12,7 @@
                 <div class="card-body">
                     @if($isEarly)
                     <div class="alert alert-warning">
-                        <i class="fas fa-exclamation-triangle"></i> <strong>Peringatan:</strong> Deposito ini belum jatuh tempo. Pencairan dini akan dikenai <strong>penalti 1%</strong> dari nominal pokok.
+                        <i class="fas fa-exclamation-triangle"></i> <strong>Peringatan:</strong> Deposito ini belum jatuh tempo. Bunga bulan berjalan tidak dibayarkan setelah pencairan.
                     </div>
                     @else
                     <div class="alert alert-success">
@@ -25,9 +25,6 @@
                         <tr><th>Nasabah</th><td>{{ $deposit->customer->name ?? '-' }}</td></tr>
                         <tr><th>Nominal Pokok</th><td>Rp {{ number_format($deposit->amount, 0, ',', '.') }}</td></tr>
                         <tr><th>Jatuh Tempo</th><td>{{ $deposit->maturity_date->isoFormat('DD MMMM Y') }}</td></tr>
-                        @if($isEarly)
-                        <tr class="table-danger"><th>Penalti (1%)</th><td class="text-danger font-weight-bold">- Rp {{ number_format($penalty, 0, ',', '.') }}</td></tr>
-                        @endif
                         <tr class="table-success"><th>Dana yang Ditransfer ke Simpanan Nasabah</th><td class="text-success font-weight-bold">Rp {{ number_format($netAmount, 0, ',', '.') }}</td></tr>
                     </table>
                 </div>

@@ -147,6 +147,11 @@
                         <label>Keterangan</label>
                         <textarea name="notes" class="form-control">{{ old('notes') }}</textarea>
                     </div>
+
+                    <div class="form-group form-check">
+                        <input type="checkbox" name="auto_renew" value="1" id="auto_renew" class="form-check-input" {{ old('auto_renew') ? 'checked' : '' }}>
+                        <label class="form-check-label" for="auto_renew">Perpanjang otomatis saat jatuh tempo (tenor dan bunga sama)</label>
+                    </div>
                 </div>
                 <div class="card-footer">
                     <a href="{{ route('fixed-deposit.index') }}" class="btn btn-secondary">Batal</a>

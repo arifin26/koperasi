@@ -43,6 +43,7 @@
                             <tr><th>Bunga/Bulan</th><td class="text-success font-weight-bold">Rp {{ number_format($deposit->monthly_interest, 0, ',', '.') }}</td></tr>
                             <tr><th>Tanggal Mulai</th><td>{{ $deposit->start_date->isoFormat('DD MMMM Y') }}</td></tr>
                             <tr><th>Jatuh Tempo</th><td>{{ $deposit->maturity_date->isoFormat('DD MMMM Y') }}</td></tr>
+                            <tr><th>Perpanjang Otomatis</th><td>{{ $deposit->auto_renew ? 'Ya' : 'Tidak' }}</td></tr>
                         </table>
                     </div>
                 </div>

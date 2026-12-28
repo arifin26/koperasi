@@ -128,9 +128,28 @@ class DepositInterestService
                 $totalInterestAmount += $interestAmount;
             }
 
+            // ARO: setelah bunga bulan jatuh tempo dibayar, perpanjang dengan tenor dan
+            // rate yang sama, mulai dari tanggal jatuh tempo lama (bukan hari ini)
+            // supaya nasabah tidak kehilangan hari bunga bila login terlambat.
+            // shortcut: satu perpanjangan per run; deposito yang telat berbulan-bulan
+            // dikejar satu periode per hari. Upgrade ke loop bila itu terjadi.
+            $renewedCount = 0;
+            foreach ($deposits as $deposit) {
+                if (!$deposit->auto_renew
+                    || !$targetDate->gte($deposit->maturity_date)
+                    || ($deposit->customer->status ?? null) !== 'active') {
+                    continue;
+                }
+                $renewedCount++;
+                if (!$dryRun) {
+                    $deposit->renew((int) $deposit->tenor_months, $deposit->interest_rate_id, $deposit->rate_percent, $deposit->maturity_date->copy(), $userId);
+                }
+            }
+
             $dryRun ? DB::rollBack() : DB::commit();
 
             return [
+                'renewed_count' => $renewedCount,
                 'success' => true,
                 'dry_run' => $dryRun,
                 'paid' => $paid,

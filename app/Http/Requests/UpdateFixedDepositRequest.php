@@ -46,6 +46,7 @@ class UpdateFixedDepositRequest extends FormRequest
             'rate_percent' => 'required|numeric|between:0,100',
             'start_date' => 'nullable|date',
             'notes' => 'nullable|string',
+            'auto_renew' => 'nullable|boolean',
         ];
     }
 

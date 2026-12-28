@@ -192,6 +192,65 @@ class FixedDepositTest extends TestCase
         ]);
     }
 
+    public function test_early_liquidation_has_no_penalty()
+    {
+        $user = User::create(['name' => 'T', 'username' => 'tearly', 'password' => bcrypt('password'), 'role' => 'teller', 'phone' => '08123456782']);
+        $customer = Customer::create(['number' => 'NAS-005', 'name' => 'Cair Dini', 'nik' => '5234567890123456', 'address' => 'x', 'status' => 'active', 'joined_at' => Carbon::now()]);
+        $fd = FixedDeposit::create([
+            'number' => 'DEP-202609-005', 'account_number' => 'DEP-005', 'customer_id' => $customer->id,
+            'amount' => 10000000, 'tenor_months' => 6, 'rate_percent' => 6,
+            'start_date' => Carbon::today()->subMonth(), 'maturity_date' => Carbon::today()->addMonths(5),
+            'status' => 'active', 'created_by' => $user->id,
+        ]);
+
+        $this->actingAs($user)->post(route('fixed-deposit.liquidate', $fd))->assertRedirect(route('fixed-deposit.index'));
+
+        $this->assertDatabaseHas('deposits', ['customer_id' => $customer->id, 'type' => 'simpanan', 'amount' => 10000000]);
+    }
+
+    public function test_auto_renew_extends_matured_deposit_once_from_old_maturity_date()
+    {
+        $customer = Customer::create(['number' => 'NAS-006', 'name' => 'ARO', 'nik' => '6234567890123456', 'address' => 'x', 'status' => 'active', 'joined_at' => Carbon::now()]);
+        $maturity = Carbon::today()->subDays(2);
+        $fd = FixedDeposit::create([
+            'number' => 'DEP-202609-006', 'account_number' => 'DEP-006', 'customer_id' => $customer->id,
+            'amount' => 10000000, 'tenor_months' => 6, 'rate_percent' => 6,
+            'start_date' => $maturity->copy()->subMonths(6), 'maturity_date' => $maturity,
+            'status' => 'active', 'auto_renew' => true,
+        ]);
+        $service = new \App\Services\DepositInterestService();
+
+        $this->assertSame(1, $service->processDepositInterest(null, null, true)['renewed_count']);
+        $this->assertSame('active', $fd->fresh()->status);
+
+        $service->processDepositInterest();
+        $service->processDepositInterest();
+
+        $this->assertSame('extended', $fd->fresh()->status);
+        $new = FixedDeposit::where('extended_from_id', $fd->id)->sole();
+        $this->assertSame($maturity->toDateString(), $new->start_date->toDateString());
+        $this->assertSame($maturity->copy()->addMonths(6)->toDateString(), $new->maturity_date->toDateString());
+        $this->assertTrue($new->auto_renew);
+        $this->assertSame('DEP-006', $new->account_number);
+    }
+
+    public function test_auto_renew_skips_inactive_customer_and_non_aro_deposits()
+    {
+        $inactive = Customer::create(['number' => 'NAS-007', 'name' => 'Off', 'nik' => '7234567890123456', 'address' => 'x', 'status' => 'blacklist', 'joined_at' => Carbon::now()]);
+        $active = Customer::create(['number' => 'NAS-008', 'name' => 'On', 'nik' => '8234567890123456', 'address' => 'x', 'status' => 'active', 'joined_at' => Carbon::now()]);
+        foreach ([[$inactive, true, 'DEP-007'], [$active, false, 'DEP-008']] as [$c, $aro, $acc]) {
+            FixedDeposit::create([
+                'number' => 'DEP-202609-' . $acc, 'account_number' => $acc, 'customer_id' => $c->id,
+                'amount' => 10000000, 'tenor_months' => 6, 'rate_percent' => 6,
+                'start_date' => Carbon::today()->subMonths(6), 'maturity_date' => Carbon::yesterday(),
+                'status' => 'active', 'auto_renew' => $aro,
+            ]);
+        }
+
+        $this->assertSame(0, (new \App\Services\DepositInterestService())->processDepositInterest()['renewed_count']);
+        $this->assertSame(0, FixedDeposit::whereNotNull('extended_from_id')->count());
+    }
+
     public function test_fixed_deposit_numbers_are_allocated_sequentially()
     {
         \Illuminate\Support\Facades\DB::transaction(function () {

@@ -40,6 +40,7 @@ class StoreFixedDepositRequest extends FormRequest
             'rate_percent' => 'required|numeric|between:0,100',
             'start_date' => 'required|date',
             'notes' => 'nullable|string',
+            'auto_renew' => 'nullable|boolean',
         ];
     }
 

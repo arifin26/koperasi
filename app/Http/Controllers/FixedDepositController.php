@@ -20,7 +20,6 @@ use Barryvdh\DomPDF\Facade\Pdf;
 
 class FixedDepositController extends Controller
 {
-    const PENALTY_RATE = 0.01; // 1% penalty for early liquidation
 
     public function __construct()
     {
@@ -214,6 +213,7 @@ class FixedDepositController extends Controller
                 'start_date' => $startDate,
                 'maturity_date' => $maturityDate,
                 'status' => 'active',
+                'auto_renew' => $request->boolean('auto_renew'),
                 'notes' => $request->notes,
                 'created_by' => auth()->id(),
             ]);
@@ -288,6 +288,7 @@ class FixedDepositController extends Controller
                 'rate_percent' => $request->rate_percent,
                 'start_date' => $startDate,
                 'maturity_date' => $maturityDate,
+                'auto_renew' => $request->boolean('auto_renew'),
                 'notes' => $request->notes,
                 'updated_by' => auth()->id(),
             ]);
@@ -350,27 +351,7 @@ class FixedDepositController extends Controller
                 return false;
             }
 
-            $sourceDeposit->update([
-                'status' => 'extended',
-                'updated_by' => auth()->id(),
-            ]);
-
-            $startDate = Carbon::today();
-            FixedDeposit::create([
-                'number' => FixedDeposit::generateNumber(),
-                'account_number' => $sourceDeposit->account_number,
-                'customer_id' => $sourceDeposit->customer_id,
-                'amount' => $sourceDeposit->amount,
-                'tenor_months' => $request->tenor_months,
-                'interest_rate_id' => $interestRate?->id,
-                'rate_percent' => $ratePercent,
-                'start_date' => $startDate,
-                'maturity_date' => $startDate->copy()->addMonths((int)$request->tenor_months),
-                'status' => 'active',
-                'extended_from_id' => $sourceDeposit->id,
-                'notes' => 'Perpanjangan dari ' . $sourceDeposit->print_number,
-                'created_by' => auth()->id(),
-            ]);
+            $sourceDeposit->renew((int) $request->tenor_months, $interestRate?->id, $ratePercent, Carbon::today(), auth()->id());
 
             return true;
         });
@@ -390,15 +371,12 @@ class FixedDepositController extends Controller
         }
 
         $isEarly = Carbon::today()->lt($fixed_deposit->maturity_date);
-        $penalty = $isEarly ? (int) floor($fixed_deposit->amount * self::PENALTY_RATE) : 0;
-        $netAmount = $fixed_deposit->amount - $penalty;
 
         return view('pages.fixed-deposit.liquidate', [
             'title' => 'Cairkan Deposito ' . $fixed_deposit->number,
             'deposit' => $fixed_deposit,
             'isEarly' => $isEarly,
-            'penalty' => $penalty,
-            'netAmount' => $netAmount,
+            'netAmount' => $fixed_deposit->amount,
         ]);
     }
 
@@ -413,13 +391,13 @@ class FixedDepositController extends Controller
             }
 
             $isEarly = Carbon::today()->lt($sourceDeposit->maturity_date);
-            $penalty = $isEarly ? (int) floor($sourceDeposit->amount * self::PENALTY_RATE) : 0;
-            $netAmount = $sourceDeposit->amount - $penalty;
+            $netAmount = $sourceDeposit->amount;
             $sourceDeposit->update([
                 'status' => 'liquidated',
                 'liquidated_at' => now(),
+                'auto_renew' => false,
                 'notes' => ($sourceDeposit->notes ? $sourceDeposit->notes . "\n" : '') .
-                    ($isEarly ? "Pencairan dini. Penalti: Rp " . number_format($penalty) : "Pencairan jatuh tempo."),
+                    ($isEarly ? "Pencairan dini." : "Pencairan jatuh tempo."),
                 'updated_by' => auth()->id(),
             ]);
 
@@ -429,8 +407,7 @@ class FixedDepositController extends Controller
                 'amount' => $netAmount,
                 'previous_balance' => 0,
                 'current_balance' => 0,
-                'notes' => 'Pencairan Deposito ' . $sourceDeposit->print_number .
-                    ($isEarly ? ' (Penalti Rp ' . number_format($penalty) . ')' : ''),
+                'notes' => 'Pencairan Deposito ' . $sourceDeposit->print_number,
                 'created_by' => auth()->id(),
             ]);
 
