@@ -26,6 +26,82 @@ class FixedDepositTest extends TestCase
         ]);
     }
 
+    public function test_editing_matured_fixed_deposit_with_future_maturity_reactivates_it()
+    {
+        [$user, $fixedDeposit] = $this->maturedDepositForUpdateTest();
+        $startDate = Carbon::today();
+
+        $this->actingAs($user)->put(route('fixed-deposit.update', $fixedDeposit), [
+            'account_number' => 'DEP-UPDATE',
+            'amount' => 10000000,
+            'tenor_months' => 1,
+            'rate_percent' => 6,
+            'start_date' => $startDate->toDateString(),
+        ])->assertRedirect(route('fixed-deposit.index'));
+
+        $this->assertDatabaseHas('fixed_deposits', [
+            'id' => $fixedDeposit->id,
+            'status' => 'active',
+            'matured_at' => null,
+            'maturity_date' => $startDate->copy()->addMonth()->toDateTimeString(),
+        ]);
+    }
+
+    public function test_editing_matured_fixed_deposit_with_maturity_today_keeps_it_matured()
+    {
+        [$user, $fixedDeposit] = $this->maturedDepositForUpdateTest();
+        $startDate = Carbon::today()->subMonth();
+
+        $this->actingAs($user)->put(route('fixed-deposit.update', $fixedDeposit), [
+            'account_number' => 'DEP-UPDATE',
+            'amount' => 10000000,
+            'tenor_months' => 1,
+            'rate_percent' => 6,
+            'start_date' => $startDate->toDateString(),
+        ])->assertRedirect(route('fixed-deposit.index'));
+
+        $this->assertDatabaseHas('fixed_deposits', [
+            'id' => $fixedDeposit->id,
+            'status' => 'matured',
+            'matured_at' => Carbon::yesterday()->toDateTimeString(),
+            'maturity_date' => Carbon::today()->toDateTimeString(),
+        ]);
+    }
+
+    private function maturedDepositForUpdateTest(): array
+    {
+        $user = User::create([
+            'name' => 'Manager Test',
+            'username' => 'managertest',
+            'password' => bcrypt('password'),
+            'role' => 'manager',
+            'phone' => '08123456789',
+        ]);
+        $customer = Customer::create([
+            'number' => 'NAS-UPDATE',
+            'name' => 'Nasabah Test',
+            'nik' => '3234567890123456',
+            'address' => 'Jl. Test No. 3',
+            'status' => 'active',
+            'joined_at' => Carbon::now(),
+        ]);
+        $fixedDeposit = FixedDeposit::create([
+            'number' => 'DEP-UPDATE-001',
+            'account_number' => 'DEP-UPDATE',
+            'customer_id' => $customer->id,
+            'amount' => 10000000,
+            'tenor_months' => 1,
+            'rate_percent' => 6,
+            'start_date' => Carbon::today()->subMonths(2),
+            'maturity_date' => Carbon::yesterday(),
+            'status' => 'matured',
+            'matured_at' => Carbon::yesterday(),
+            'created_by' => $user->id,
+        ]);
+
+        return [$user, $fixedDeposit];
+    }
+
 
     public function test_fixed_deposit_detail_page_loads_successfully()
     {

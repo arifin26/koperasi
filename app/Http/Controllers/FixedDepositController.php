@@ -279,8 +279,11 @@ class FixedDepositController extends Controller
             $startDate = $request->start_date ? Carbon::parse($request->start_date) : $deposit->start_date;
             $tenorMonths = (int) $request->tenor_months;
             $maturityDate = $startDate->copy()->addMonths($tenorMonths);
+            $status = $deposit->status === 'matured' && $maturityDate->isAfter(Carbon::today())
+                ? ['status' => 'active', 'matured_at' => null]
+                : [];
 
-            $deposit->update([
+            $deposit->update(array_merge([
                 'account_number' => $request->account_number,
                 'interest_rate_id' => $request->interest_rate_id ?? $deposit->interest_rate_id,
                 'amount' => $request->amount,
@@ -291,7 +294,7 @@ class FixedDepositController extends Controller
                 'auto_renew' => $request->boolean('auto_renew'),
                 'notes' => $request->notes,
                 'updated_by' => auth()->id(),
-            ]);
+            ], $status));
 
             DB::commit();
 
