@@ -354,7 +354,7 @@ class FixedDepositController extends Controller
                 return false;
             }
 
-            $sourceDeposit->renew((int) $request->tenor_months, $interestRate?->id, $ratePercent, Carbon::today(), auth()->id());
+            $sourceDeposit->renew((int) $request->tenor_months, $interestRate?->id, $ratePercent, $sourceDeposit->maturity_date->copy(), auth()->id());
 
             return true;
         });

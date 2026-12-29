@@ -172,6 +172,7 @@ class FixedDepositTest extends TestCase
             'is_active' => true,
             'is_default' => false,
         ]);
+        $oldMaturityDate = Carbon::yesterday();
         $fixedDeposit = FixedDeposit::create([
             'number' => 'DEP-202609-002',
             'account_number' => 'DEP-002',
@@ -180,7 +181,7 @@ class FixedDepositTest extends TestCase
             'tenor_months' => 6,
             'rate_percent' => 6.0,
             'start_date' => Carbon::today()->subMonths(6),
-            'maturity_date' => Carbon::yesterday(),
+            'maturity_date' => $oldMaturityDate,
             'status' => 'matured',
             'created_by' => $user->id,
         ]);
@@ -213,6 +214,8 @@ class FixedDepositTest extends TestCase
             'extended_from_id' => $fixedDeposit->id,
         ]);
         $renewedDeposit = FixedDeposit::where('extended_from_id', $fixedDeposit->id)->firstOrFail();
+        $this->assertSame($oldMaturityDate->toDateString(), $renewedDeposit->start_date->toDateString());
+        $this->assertSame($oldMaturityDate->copy()->addMonths(12)->toDateString(), $renewedDeposit->maturity_date->toDateString());
         $this->put(route('fixed-deposit.update', $renewedDeposit), [
             'account_number' => 'DEP-002',
             'amount' => 10000000,
