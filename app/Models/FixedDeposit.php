@@ -131,7 +131,7 @@ class FixedDeposit extends Model
             'interest_rate_id' => $interestRateId,
             'rate_percent' => $ratePercent,
             'start_date' => $startDate,
-            'maturity_date' => $startDate->copy()->addMonths($tenorMonths),
+            'maturity_date' => $startDate->copy()->addMonthsNoOverflow($tenorMonths),
             'status' => 'active',
             'auto_renew' => $this->auto_renew,
             'extended_from_id' => $this->id,

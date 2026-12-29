@@ -172,7 +172,7 @@ class FixedDepositTest extends TestCase
             'is_active' => true,
             'is_default' => false,
         ]);
-        $oldMaturityDate = Carbon::yesterday();
+        $oldMaturityDate = Carbon::create(2026, 11, 30);
         $fixedDeposit = FixedDeposit::create([
             'number' => 'DEP-202609-002',
             'account_number' => 'DEP-002',
@@ -191,11 +191,11 @@ class FixedDepositTest extends TestCase
             ->assertSee(route('fixed-deposit.extend.form', $fixedDeposit));
         $this->get(route('fixed-deposit.extend.form', $fixedDeposit))->assertOk();
         $this->post(route('fixed-deposit.extend', $fixedDeposit), [
-            'tenor_months' => 12,
+            'tenor_months' => 3,
             'rate_percent' => 99,
         ])->assertSessionHasErrors('interest_rate_id');
         $this->post(route('fixed-deposit.extend', $fixedDeposit), [
-            'tenor_months' => 12,
+            'tenor_months' => 3,
             'interest_rate_id' => $depositRate->id,
             'rate_percent' => 7,
         ])->assertRedirect(route('fixed-deposit.index'));
@@ -207,7 +207,7 @@ class FixedDepositTest extends TestCase
         $this->assertDatabaseHas('fixed_deposits', [
             'customer_id' => $customer->id,
             'amount' => 10000000,
-            'tenor_months' => 12,
+            'tenor_months' => 3,
             'interest_rate_id' => $depositRate->id,
             'rate_percent' => 7,
             'status' => 'active',
@@ -215,7 +215,7 @@ class FixedDepositTest extends TestCase
         ]);
         $renewedDeposit = FixedDeposit::where('extended_from_id', $fixedDeposit->id)->firstOrFail();
         $this->assertSame($oldMaturityDate->toDateString(), $renewedDeposit->start_date->toDateString());
-        $this->assertSame($oldMaturityDate->copy()->addMonths(12)->toDateString(), $renewedDeposit->maturity_date->toDateString());
+        $this->assertSame($oldMaturityDate->copy()->addMonthsNoOverflow(3)->toDateString(), $renewedDeposit->maturity_date->toDateString());
         $this->put(route('fixed-deposit.update', $renewedDeposit), [
             'account_number' => 'DEP-002',
             'amount' => 10000000,
