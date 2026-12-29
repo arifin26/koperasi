@@ -415,12 +415,17 @@ class FixedDepositTest extends TestCase
             'amount' => 15000000,
             'tenor_months' => 3,
             'rate_percent' => 5.5,
-            'start_date' => Carbon::today(),
-            'maturity_date' => Carbon::today()->addMonths(3),
+            'start_date' => Carbon::today()->subMonths(3),
+            'maturity_date' => Carbon::today(),
             'status' => 'active',
             'notes' => 'Deposito test 3',
             'created_by' => $user->id,
         ]);
+        $receiptHtml = view('pages.fixed-deposit.receipt', [
+            'fixed_deposit' => $fixedDeposit,
+            'terbilang' => \App\Helpers\TerbilangHelper::make($fixedDeposit->amount),
+        ])->render();
+        $this->assertStringContainsString('Kediri, ' . now()->isoFormat('D MMMM Y'), $receiptHtml);
 
         $response = $this->actingAs($user)->get(route('fixed-deposit.receipt', $fixedDeposit));
 

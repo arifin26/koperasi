@@ -5,7 +5,7 @@
 
 @section('sign-left-label', 'Nasabah Deposan,')
 @section('sign-left-name', $fixed_deposit->customer->name ?? '....................................')
-@section('sign-date', $fixed_deposit->start_date->isoFormat('D MMMM Y'))
+@section('sign-date', \Carbon\Carbon::now()->isoFormat('D MMMM Y'))
 @section('sign-right-label', 'Pejabat / Kasir Koperasi,')
 @section('sign-right-name', $fixed_deposit->creator->name ?? auth()->user()->name ?? 'Petugas')
 @section('sign-right-role', 'Customer Service / Teller')
