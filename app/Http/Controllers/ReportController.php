@@ -410,7 +410,10 @@ class ReportController extends Controller
                 ->orderBy('account_number', 'asc');
 
             // Compute filter-aware totals
-            $filteredRows = (clone $data)->get(['amount', 'rate_percent']);
+            // Tanpa filter status, jangan hitung yang sudah dicairkan / sudah diganti perpanjangan.
+            $filteredRows = (clone $data)
+                ->when(!$statusFilter, fn($q) => $q->holding())
+                ->get(['amount', 'rate_percent']);
             $filteredTotalNominal = $filteredRows->sum('amount');
             $filteredTotalBunga = $filteredRows->sum(fn($row) => $row->monthly_interest);
 
@@ -460,7 +463,7 @@ class ReportController extends Controller
         }
 
         // Summary
-        $totalDeposito = FixedDeposit::whereIn('status', ['active', 'matured'])->sum('amount');
+        $totalDeposito = FixedDeposit::holding()->sum('amount');
         $totalAktif = FixedDeposit::where('status', 'active')->count();
         $totalJatuhTempo = FixedDeposit::where('status', 'matured')->count();
         $totalDicairkan = FixedDeposit::where('status', 'liquidated')->count();
@@ -489,9 +492,11 @@ class ReportController extends Controller
             ->orderBy('account_number', 'asc')
             ->get();
 
-        $totalNominal = $data->sum('amount');
+        $holdingIds = FixedDeposit::holding()->pluck('id')->flip();
+        $totalRows = $statusFilter ? $data : $data->filter(fn($r) => $holdingIds->has($r->id));
+        $totalNominal = $totalRows->sum('amount');
         $totalBunga = 0;
-        foreach ($data as $row) {
+        foreach ($totalRows as $row) {
             $monthlyInterest = floor($row->amount * ($row->rate_percent / 100) / 12);
             $totalBunga += ($monthlyInterest * $row->tenor_months);
         }

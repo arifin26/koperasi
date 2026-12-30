@@ -45,6 +45,18 @@ class FixedDeposit extends Model
         'validated_at' => 'datetime',
     ];
 
+    // Deposito yang dananya masih ada: bukan yang sudah dicairkan, dan bukan induk
+    // perpanjangan yang sudah punya deposito pengganti (kalau tidak, terhitung dua kali).
+    public function scopeHolding($q)
+    {
+        return $q->where('status', '!=', 'liquidated')
+            ->whereNotExists(function ($sub) {
+                $sub->select(DB::raw(1))->from('fixed_deposits as child')
+                    ->whereColumn('child.extended_from_id', 'fixed_deposits.id')
+                    ->whereNull('child.deleted_at');
+            });
+    }
+
     public function customer()
     {
         return $this->belongsTo(Customer::class);
